@@ -296,6 +296,15 @@ main{position:relative;z-index:1;flex:1;min-height:0;overflow:hidden;}
 .row .edit-box input:focus{border-color:#4C6FFF;background:#fff;}
 .row .edit-box .save{background:#4C6FFF;color:#fff;border-color:transparent;font-weight:600;}
 
+/* 本机存储说明 */
+.store-note{
+  margin-top:16px;padding:14px;border-radius:14px;
+  background:#F1F4FB;border:1px dashed rgba(20,32,60,.14);
+}
+.store-note .sn-t{font-size:12.5px;font-weight:650;color:#3D4A63;}
+.store-note .sn-d{font-size:11.5px;color:#7C8698;line-height:1.65;margin-top:5px;}
+.store-note .sn-btns{display:flex;gap:8px;margin-top:11px;}
+
 /* ============ 底栏 ============ */
 .tabbar{
   position:relative;z-index:40;flex:0 0 auto;display:flex;
@@ -487,6 +496,16 @@ main{position:relative;z-index:1;flex:1;min-height:0;overflow:hidden;}
 
       <div class="book-sum" id="bookSum"></div>
       <div id="lessonStats"></div>
+
+      <div class="store-note">
+        <div class="sn-t">统计只存本机</div>
+        <div class="sn-d">存在这台设备浏览器的 localStorage 里，不上传、断网也能记；清缓存或换浏览器会丢，换手机请先导出备份。</div>
+        <div class="sn-btns">
+          <button class="mini" id="btnExport">导出备份</button>
+          <button class="mini" id="btnImport">导入备份</button>
+          <input type="file" id="fileImport" accept="application/json,.json" hidden>
+        </div>
+      </div>
     </div>
   </section>
 
@@ -950,6 +969,49 @@ $('#setGoal').onclick = ()=>{
 $('#clearAll').onclick = ()=>{
   if(!confirm('清空全部收听统计？')) return;
   store.stats.units={}; store.stats.days={}; save(); renderStats(); updateMeta(); toast('已清空');
+};
+
+/* 本机备份：导出 / 导入（数据本身只在 localStorage） */
+$('#btnExport').onclick = ()=>{
+  const payload = {
+    app:'nce-ielts-web', version:1,
+    exportedAt:new Date().toISOString(),
+    stats:store.stats, statBook:statBook
+  };
+  const name = 'nce-stats-' + todayKey() + '.json';
+  const blob = new Blob([JSON.stringify(payload,null,2)],{type:'application/json'});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(()=>URL.revokeObjectURL(url), 3000);
+  toast('已导出 ' + name);
+};
+
+$('#btnImport').onclick = ()=>$('#fileImport').click();
+$('#fileImport').onchange = e=>{
+  const f = e.target.files && e.target.files[0];
+  if(!f) return;
+  const r = new FileReader();
+  r.onload = ()=>{
+    try{
+      const d = JSON.parse(r.result);
+      const st = d.stats || d;
+      if(!st || typeof st!=='object' || !st.units) throw new Error('格式不对');
+      store.stats.units = st.units || {};
+      store.stats.days = st.days || {};
+      store.stats.goal = st.goal || 30;
+      statBook = +(d.statBook||statBook) || 2;
+      store.statBook = statBook;
+      statAll = false;
+      save(); renderStats(); updateMeta();
+      toast('导入成功，已合并本机记录');
+    }catch(err){
+      toast('导入失败：不是有效的备份文件');
+    }
+  };
+  r.readAsText(f);
+  e.target.value = '';
 };
 
 /* ============ 词汇 ============ */
