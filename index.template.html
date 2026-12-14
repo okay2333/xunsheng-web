@@ -37,14 +37,12 @@ svg{display:block;}
 
 /* ============ 手机画幅 ============ */
 .app{
-  position:relative;width:100%;max-width:430px;height:100dvh;
+  position:fixed;top:0;bottom:0;left:0;right:0;margin:0 auto;max-width:430px;
   display:flex;flex-direction:column;overflow:hidden;
   background:var(--bg);
 }
 @media (min-width:520px){
-  .app{box-shadow:0 0 0 1px rgba(20,32,60,.06),0 18px 60px rgba(20,32,60,.12);
-       height:min(100dvh, 932px);margin:auto;border-radius:0;}
-  body{align-items:center;}
+  .app{box-shadow:0 0 0 1px rgba(20,32,60,.06),0 18px 60px rgba(20,32,60,.12);}
 }
 .app::before{
   content:"";position:absolute;left:0;right:0;top:0;height:240px;pointer-events:none;z-index:0;
@@ -266,21 +264,22 @@ main{position:relative;z-index:1;flex:1;min-height:0;overflow:hidden;}
 
 /* ============ 底栏 ============ */
 .tabbar{
-  position:relative;z-index:30;flex:0 0 auto;display:flex;
-  background:rgba(255,255,255,.94);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);
-  border-top:1px solid rgba(20,32,60,.07);
+  position:relative;z-index:40;flex:0 0 auto;display:flex;
+  background:#FFFFFF;
+  border-top:1px solid rgba(20,32,60,.09);
+  box-shadow:0 -6px 18px rgba(20,32,60,.07);
   padding-bottom:env(safe-area-inset-bottom);
-  height:calc(56px + env(safe-area-inset-bottom));
+  height:calc(58px + env(safe-area-inset-bottom));
 }
 .tabbar button{
   flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;
-  color:#A7AFBE;font-size:10px;padding-top:5px;position:relative;
+  color:#7C8698;font-size:10.5px;padding-top:5px;position:relative;
 }
-.tabbar button svg{width:21px;height:21px;stroke:currentColor;fill:none;stroke-width:1.7;}
-.tabbar button.on{color:#3F5BEF;font-weight:500;}
+.tabbar button svg{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:1.8;}
+.tabbar button.on{color:#2F49C7;font-weight:600;}
 .tabbar button.on::after{
-  content:"";position:absolute;top:1px;width:4px;height:4px;border-radius:50%;
-  background:#4C6FFF;box-shadow:0 0 6px rgba(76,111,255,.6);
+  content:"";position:absolute;top:1px;width:5px;height:5px;border-radius:50%;
+  background:#3F5BEF;box-shadow:0 0 7px rgba(63,91,239,.55);
 }
 
 /* ============ 弹层 ============ */
@@ -853,10 +852,17 @@ function renderMore(){
   for(let i=vShown;i<end;i++) frag.appendChild(wordCard(vFiltered[i]));
   box.appendChild(frag); vShown=end;
 }
-const io = new IntersectionObserver(es=>{
-  if(es[0].isIntersecting && vShown < vFiltered.length) renderMore();
-},{root:null,rootMargin:'400px'});
-io.observe($('#sentinel'));
+if('IntersectionObserver' in window){
+  const io = new IntersectionObserver(es=>{
+    if(es[0].isIntersecting && vShown < vFiltered.length) renderMore();
+  },{root:null,rootMargin:'400px'});
+  io.observe($('#sentinel'));
+}else{
+  $('#vscroll').addEventListener('scroll',()=>{
+    const el=$('#vscroll');
+    if(el.scrollTop+el.clientHeight > el.scrollHeight-500 && vShown<vFiltered.length) renderMore();
+  });
+}
 
 const ICON_STAR = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M12 3.6l2.6 5.3 5.8.8-4.2 4.1 1 5.8-5.2-2.8-5.2 2.8 1-5.8-4.2-4.1 5.8-.8z"/></svg>';
 const ICON_STAR_ON = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 3.6l2.6 5.3 5.8.8-4.2 4.1 1 5.8-5.2-2.8-5.2 2.8 1-5.8-4.2-4.1 5.8-.8z"/></svg>';
