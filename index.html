@@ -102,7 +102,14 @@ main{position:relative;z-index:1;flex:1;min-height:0;overflow:hidden;}
   padding-top:3px;
 }
 .lh-t{flex:1;min-width:0;}
-.lh-title{font-size:15.5px;font-weight:600;letter-spacing:.1px;color:#111926;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.lh-selwrap{position:relative;display:flex;align-items:center;}
+.lh-sel{
+  -webkit-appearance:none;appearance:none;width:100%;max-width:100%;
+  border:none;background:transparent;padding:0 20px 0 0;margin:0;
+  font-family:inherit;font-size:15.5px;font-weight:600;letter-spacing:.1px;color:#111926;
+  text-overflow:ellipsis;white-space:nowrap;overflow:hidden;outline:none;
+}
+.lh-selwrap .chev{position:absolute;right:1px;width:14px;height:14px;stroke:#8A94A6;pointer-events:none;}
 .lh-sub{font-size:11.5px;color:var(--dim2);margin-top:3px;font-variant-numeric:tabular-nums;}
 
 /* ============ 字幕 ============ */
@@ -378,7 +385,6 @@ main{position:relative;z-index:1;flex:1;min-height:0;overflow:hidden;}
     <button class="icon-btn" id="btnPrevLesson" aria-label="上一课">
       <svg viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 6l-6 6 6 6"/></svg>
     </button>
-    <button class="pill" id="btnLesson">选课</button>
     <button class="icon-btn" id="btnNextLesson" aria-label="下一课">
       <svg viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 6l6 6-6 6"/></svg>
     </button>
@@ -393,7 +399,10 @@ main{position:relative;z-index:1;flex:1;min-height:0;overflow:hidden;}
       <div class="lh-row">
         <span class="lh-no" id="cNo">01</span>
         <div class="lh-t">
-          <div class="lh-title" id="cName">A Private Conversation</div>
+          <div class="lh-selwrap">
+            <select id="lessonSelect" class="lh-sel" aria-label="选择课文"></select>
+            <svg class="chev" viewBox="0 0 24 24" fill="none" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9.5l6 6 6-6"/></svg>
+          </div>
           <div class="lh-sub" id="cMeta">--</div>
         </div>
         <button class="mini-pill" id="btnSub">中英</button>
@@ -531,11 +540,6 @@ main{position:relative;z-index:1;flex:1;min-height:0;overflow:hidden;}
   </button>
 </nav>
 
-<div class="sheet-mask" id="mask"></div>
-<div class="sheet" id="lessonSheet">
-  <div class="sheet-head"><span class="t">选择课文</span><button class="pill" id="sheetClose">关闭</button></div>
-  <div class="sheet-body" id="lessonList"></div>
-</div>
 
 <audio id="audio" preload="auto" playsinline></audio>
 <div class="toast" id="toast"></div>
@@ -585,6 +589,20 @@ let statBook = store.statBook;
 let statAll = false;
 function save(){ try{localStorage.setItem(LS,JSON.stringify(store))}catch(e){} }
 
+/* ============ 选课下拉 ============ */
+function buildLessonSelect(){
+  const sel = $('#lessonSelect');
+  sel.innerHTML = '';
+  NCE.units.forEach((u,i)=>{
+    const o = document.createElement('option');
+    o.value = i;
+    o.textContent = `${pad(i+1)}  ${shortTitle(u.title)}`;
+    sel.appendChild(o);
+  });
+  sel.onchange = ()=>loadLesson(+sel.value);
+}
+function syncLessonSelect(){ $('#lessonSelect').value = String(curLesson); }
+
 /* ============ 播放器 ============ */
 const audio = $('#audio');
 let lines = [], curIdx = -1, curLesson = -1;
@@ -615,7 +633,7 @@ function parseLRC(text){
 function renderLyrics(){
   const box = $('#lyrics');
   box.innerHTML = '';
-  box.className = 'lyrics ' + ({both:'', en:'hide-zh', zh:'only-zh', blur:'blur-zh'}[store.sub] || '');
+  box.className = 'lyrics ' + ({both:'', en:'hide-zh', zh:'only-zh'}[store.sub] || '');
   const frag = document.createDocumentFragment();
   lines.forEach((l,i)=>{
     const d = document.createElement('div');
@@ -634,7 +652,7 @@ function loadLesson(idx, keepPos=false){
   const u = NCE.units[idx];
   const [no, ...rest] = u.title.split('.');
   $('#cNo').textContent = pad(idx+1);
-  $('#cName').textContent = rest.join('.').trim() || u.title.replace(/^\d+\./,'');
+  syncLessonSelect();
   audio.src = NCE.base + '/' + encodeURIComponent(u.file) + '.mp3';
   audio.playbackRate = store.speed;
   lines = parseLRC(u.lrc);
@@ -788,36 +806,15 @@ $('#btnSpeed').onclick = ()=>{
   $('#btnSpeed').textContent = store.speed + '×';
 };
 $('#btnSub').onclick = ()=>{
-  const arr=['both','en','zh','blur']; const names={both:'中英',en:'仅英',zh:'仅中',blur:'模糊'};
+  const arr=['both','en','zh']; const names={both:'中英',en:'仅英',zh:'仅中'};
   let i=arr.indexOf(store.sub); i=(i+1)%arr.length; store.sub=arr[i]; save();
   $('#btnSub').textContent = names[store.sub];
   renderLyrics(); setActive(curIdx);
 };
 
-/* 选课 */
-const sheet = $('#lessonSheet'), mask = $('#mask');
-function openSheet(){
-  const box = $('#lessonList');
-  box.innerHTML = '';
-  NCE.units.forEach((u,i)=>{
-    const [no,...rest]=u.title.split('.');
-    const s = getRec(2, i);
-    const d = document.createElement('div');
-    d.className = 'lesson-item'+(i===curLesson?' on':'');
-    d.innerHTML = `<span class="li-no">${pad(i+1)}</span><span class="li-t"></span><span class="li-s">${Math.round(s.sec/60)}′</span>`;
-    d.querySelector('.li-t').textContent = rest.join('.').trim()||u.title;
-    d.onclick = ()=>{ closeSheet(); loadLesson(i); };
-    box.appendChild(d);
-  });
-  mask.classList.add('show'); sheet.classList.add('show');
-  const on = $('.lesson-item.on'); if(on) on.scrollIntoView({block:'center'});
-}
-function closeSheet(){ mask.classList.remove('show'); sheet.classList.remove('show'); }
-$('#btnLesson').onclick = openSheet;
+/* 前后课 */
 $('#btnPrevLesson').onclick = ()=>loadLesson((curLesson-1+NCE.units.length)%NCE.units.length);
 $('#btnNextLesson').onclick = ()=>loadLesson((curLesson+1)%NCE.units.length);
-$('#sheetClose').onclick = closeSheet;
-mask.onclick = closeSheet;
 
 /* ============ 统计 ============ */
 function weekDays(){
@@ -1174,10 +1171,12 @@ $$('.tabbar button').forEach(b=>{
 /* ============ 初始化 ============ */
 (function init(){
   $('#btnSpeed').textContent = store.speed+'×';
-  $('#btnSub').textContent = {both:'中英',en:'仅英',zh:'仅中',blur:'模糊'}[store.sub]||'中英';
+  if(store.sub==='blur') store.sub='both';
+  $('#btnSub').textContent = {both:'中英',en:'仅英',zh:'仅中'}[store.sub]||'中英';
   $('#btnPlay').innerHTML = icoPlay;
   $$('.chip[data-loop]').forEach(x=>x.classList.toggle('on', x.dataset.loop===store.loop));
   buildTopicSelect();
+  buildLessonSelect();
   setMode(store.vMode||'both');
   applyFilter();
   loadLesson(Math.min(store.lesson||0, NCE.units.length-1));
