@@ -261,13 +261,40 @@ main{position:relative;z-index:1;flex:1;min-height:0;overflow:hidden;}
 .link.danger{color:#E5484D;}
 
 .row{
-  display:flex;align-items:center;gap:10px;padding:12px 13px;
+  display:flex;flex-direction:column;align-items:stretch;padding:12px 13px;
   background:var(--card);border:1px solid var(--line);border-radius:13px;margin-bottom:8px;
   box-shadow:0 1px 4px rgba(20,32,60,.04);
 }
+.row .row-main{display:flex;align-items:center;gap:10px;width:100%;}
 .row .rn{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;color:#38445C;}
 .row .rv{font-size:11.5px;color:var(--dim2);font-variant-numeric:tabular-nums;white-space:nowrap;}
 .row .edit{font-size:11px;color:#4C6FFF;padding:4px 8px;border-radius:8px;background:var(--accent-soft);}
+.row.zero{background:rgba(255,255,255,.5);border-style:dashed;box-shadow:none;}
+.row.zero .rn{color:#98A1B1;}
+
+/* 分册 tab */
+.book-tabs{display:grid;grid-template-columns:repeat(4,1fr);gap:7px;margin-bottom:10px;}
+.book-tabs button{
+  display:flex;flex-direction:column;align-items:center;gap:2px;padding:9px 4px;border-radius:12px;
+  background:#fff;border:1px solid var(--line);color:#7C8698;box-shadow:0 1px 3px rgba(20,32,60,.04);
+}
+.book-tabs button b{font-size:14px;font-weight:650;}
+.book-tabs button span{font-size:10.5px;font-variant-numeric:tabular-nums;opacity:.85;}
+.book-tabs button.on{background:linear-gradient(150deg,#5C7BFF,#3A56E0);border-color:transparent;color:#fff;box-shadow:0 5px 14px rgba(58,86,224,.28);}
+.book-sum{font-size:11.5px;color:#8A94A6;margin:0 2px 10px;line-height:1.6;}
+.book-sum b{color:#38445C;font-weight:650;}
+
+/* 行内编辑 */
+.row.edit-mode{display:block;}
+.row .edit-box{display:flex;align-items:center;gap:6px;margin-top:10px;flex-wrap:wrap;}
+.row .edit-box label{font-size:11.5px;color:#7C8698;}
+.row .edit-box input{
+  width:58px;padding:7px 9px;border-radius:9px;border:1px solid rgba(20,32,60,.12);
+  background:#F7F9FD;font-size:13px;color:#131A26;outline:none;text-align:center;
+  font-variant-numeric:tabular-nums;
+}
+.row .edit-box input:focus{border-color:#4C6FFF;background:#fff;}
+.row .edit-box .save{background:#4C6FFF;color:#fff;border-color:transparent;font-weight:600;}
 
 /* ============ 底栏 ============ */
 .tabbar{
@@ -446,10 +473,19 @@ main{position:relative;z-index:1;flex:1;min-height:0;overflow:hidden;}
         <div class="stat-box"><div class="v" id="streak">0</div><div class="k">连续天数</div></div>
       </div>
 
-      <div class="section-title"><span>按课统计</span><span class="sp"></span>
+      <div class="section-title"><span>分册统计</span><span class="sp"></span>
         <span class="link" id="setGoal">改目标</span>
         <span class="link danger" id="clearAll">清空</span>
       </div>
+
+      <div class="book-tabs" id="bookTabs">
+        <button data-book="1"><b>一</b><span id="bk1">0′</span></button>
+        <button data-book="2" class="on"><b>二</b><span id="bk2">0′</span></button>
+        <button data-book="3"><b>三</b><span id="bk3">0′</span></button>
+        <button data-book="4"><b>四</b><span id="bk4">0′</span></button>
+      </div>
+
+      <div class="book-sum" id="bookSum"></div>
       <div id="lessonStats"></div>
     </div>
   </section>
@@ -485,6 +521,7 @@ main{position:relative;z-index:1;flex:1;min-height:0;overflow:hidden;}
 <script>
 /* ============ 数据 ============ */
 const NCE = __NCE_DATA__;
+const BOOKS = __BOOKS_DATA__;
 const VOCAB = __VOCAB_DATA__;
 
 /* ============ 工具 ============ */
@@ -499,10 +536,29 @@ function toast(msg){const t=$('#toast');t.textContent=msg;t.classList.add('show'
 const LS = 'nceApp.v1';
 let store = Object.assign({
   lesson:0, sec:0, loop:'book', speed:1, sub:'both',
-  stats:{lessons:{}, days:{}, goal:30},
+  stats:{units:{}, days:{}, goal:30},
   vocab:{state:{}, fav:{}},
-  topic:'all', vMode:'both'
+  topic:'all', vMode:'both', statBook:2
 }, JSON.parse(localStorage.getItem(LS)||'{}'));
+
+/* 旧版把第二册记在 stats.lessons[数字]，迁移到 stats.units["2-数字"] */
+(function migrate(){
+  const st = store.stats;
+  if(!st.units) st.units = {};
+  if(st.lessons){
+    Object.keys(st.lessons).forEach(k=>{
+      const v = st.lessons[k]; if(!v) return;
+      const nk = /^\d+$/.test(k) ? ('2-'+k) : k;
+      if(!st.units[nk]) st.units[nk] = {sec:v.sec||0, count:v.count||0};
+    });
+    delete st.lessons;
+  }
+  if(!st.days) st.days = {};
+  if(!st.goal) st.goal = 30;
+  store.statBook = +store.statBook || 2;
+})();
+let statBook = store.statBook;
+let statAll = false;
 function save(){ try{localStorage.setItem(LS,JSON.stringify(store))}catch(e){} }
 
 /* ============ 播放器 ============ */
@@ -569,7 +625,7 @@ function loadLesson(idx, keepPos=false){
 }
 
 function updateMeta(){
-  const s = store.stats.lessons[curLesson] || {sec:0,count:0};
+  const s = getRec(2, curLesson);
   $('#cMeta').textContent = `已听 ${Math.round(s.sec/60)} 分钟 · ${s.count} 次`;
 }
 
@@ -636,29 +692,31 @@ audio.addEventListener('play',()=>{ $('#btnPlay').innerHTML = icoPause; });
 audio.addEventListener('pause',()=>{ $('#btnPlay').innerHTML = icoPlay; sessionSec=0; save(); });
 
 /* ============ 计时与计数 ============ */
+function bumpUnit(sec, count){
+  const key = ukey(2, curLesson);
+  const cur = store.stats.units[key] || {sec:0, count:0};
+  cur.sec += sec; cur.count += count;
+  store.stats.units[key] = cur;
+  const k = todayKey();
+  if(!store.stats.days[k]) store.stats.days[k] = {sec:0,count:0};
+  store.stats.days[k].sec += sec;
+  store.stats.days[k].count += count;
+  return cur;
+}
+
 setInterval(()=>{
   if(!audio.paused && !audio.ended && audio.readyState>2){
-    const st = store.stats;
-    if(!st.lessons[curLesson]) st.lessons[curLesson] = {sec:0,count:0};
-    st.lessons[curLesson].sec += 1;
-    const k = todayKey();
-    if(!st.days[k]) st.days[k] = {sec:0,count:0};
-    st.days[k].sec += 1;
+    const cur = bumpUnit(1, 0);
     sessionSec++;
     if(sessionSec>=5 && Date.now()-lastCountAt > 10*60*1000) countPlay();
-    if(st.lessons[curLesson].sec % 10 === 0) save();
+    if(cur.sec % 10 === 0) save();
     if($('#view-stats').classList.contains('active')) renderStats();
-    if($('#view-listen').classList.contains('active') && st.lessons[curLesson].sec % 5 === 0) updateMeta();
+    if($('#view-listen').classList.contains('active') && cur.sec % 5 === 0) updateMeta();
   }
 },1000);
 
 function countPlay(){
-  const st = store.stats;
-  if(!st.lessons[curLesson]) st.lessons[curLesson] = {sec:0,count:0};
-  st.lessons[curLesson].count += 1;
-  const k = todayKey();
-  if(!st.days[k]) st.days[k] = {sec:0,count:0};
-  st.days[k].count += 1;
+  bumpUnit(0, 1);
   lastCountAt = Date.now(); save(); updateMeta();
 }
 
@@ -719,7 +777,7 @@ function openSheet(){
   box.innerHTML = '';
   NCE.units.forEach((u,i)=>{
     const [no,...rest]=u.title.split('.');
-    const s = store.stats.lessons[i]||{sec:0,count:0};
+    const s = getRec(2, i);
     const d = document.createElement('div');
     d.className = 'lesson-item'+(i===curLesson?' on':'');
     d.innerHTML = `<span class="li-no">${pad(i+1)}</span><span class="li-t"></span><span class="li-s">${Math.round(s.sec/60)}′</span>`;
@@ -744,14 +802,39 @@ function weekDays(){
   for(let i=0;i<7;i++){ const x=new Date(d); x.setDate(d.getDate()-day+i); arr.push(x); }
   return arr;
 }
+
+/* 记录按「册-课」存：stats.units["2-15"] = {sec, count} */
+function ukey(book, i){ return book + '-' + i; }
+function getRec(book, i){
+  const u = store.stats.units[ukey(book,i)];
+  return u ? {sec:u.sec||0, count:u.count||0} : {sec:0, count:0};
+}
+function setRec(book, i, sec, count){
+  if(sec<=0 && count<=0) delete store.stats.units[ukey(book,i)];
+  else store.stats.units[ukey(book,i)] = {sec:sec, count:count};
+}
+function bookTotal(book){
+  let sec=0, cnt=0, n=0;
+  const p = book+'-';
+  Object.keys(store.stats.units).forEach(k=>{
+    if(k.indexOf(p)!==0) return;
+    const v = store.stats.units[k];
+    sec += v.sec||0; cnt += v.count||0; n++;
+  });
+  return {sec, cnt, n};
+}
+function shortTitle(t){
+  const m = String(t).split('.');
+  return (m.slice(1).join('.')||t).trim();
+}
+
 function renderStats(){
   const st = store.stats;
   const k = todayKey();
   const today = st.days[k]||{sec:0,count:0};
-  const min = Math.floor(today.sec/60);
   const goal = st.goal||30;
   const pct = Math.min(100, Math.round(today.sec/60/goal*100));
-  $('#todayMin').textContent = min;
+  $('#todayMin').textContent = Math.floor(today.sec/60);
   $('#ringPct').textContent = pct+'%';
   const C = 2*Math.PI*40;
   $('#ringArc').style.strokeDasharray = C;
@@ -759,7 +842,7 @@ function renderStats(){
   $('#goalText').textContent = `今日目标 ${goal} 分钟`;
 
   let totSec=0, totCnt=0;
-  Object.values(st.lessons).forEach(v=>{totSec+=v.sec; totCnt+=v.count});
+  Object.values(st.units).forEach(v=>{totSec+=v.sec||0; totCnt+=v.count||0});
   $('#totalHour').textContent = (totSec/3600).toFixed(1);
   $('#totalCount').textContent = totCnt;
 
@@ -780,39 +863,85 @@ function renderStats(){
   }
   $('#streak').textContent = streak;
 
-  const box = $('#lessonStats'); box.innerHTML='';
+  /* 四册 tab */
+  [1,2,3,4].forEach(b=>{
+    const t = bookTotal(b);
+    $('#bk'+b).textContent = Math.floor(t.sec/60) + '′';
+  });
+  $$('#bookTabs button').forEach(b=>b.classList.toggle('on', +b.dataset.book===statBook));
+
+  const book = BOOKS[String(statBook)];
+  const bt = bookTotal(statBook);
+  $('#bookSum').innerHTML =
+    `${book.name}，共 <b>${book.units.length}</b> 课，已记录 <b>${bt.n}</b> 课 · ` +
+    `合计 <b>${Math.floor(bt.sec/60)}</b> 分钟 / <b>${bt.cnt}</b> 次`;
+
+  const box = $('#lessonStats');
+  box.innerHTML='';
   const frag = document.createDocumentFragment();
-  NCE.units.forEach((u,i)=>{
-    const v = st.lessons[i]; if(!v || (v.sec===0 && v.count===0)) return;
-    const [no,...rest]=u.title.split('.');
+  const recorded = [];
+  book.units.forEach((u,i)=>{ const v=getRec(statBook,i); if(v.sec||v.count) recorded.push(i); });
+  const showAll = statAll || recorded.length===0;
+  const idxs = showAll ? book.units.map((_,i)=>i) : recorded;
+  if(!showAll){
+    const more = document.createElement('button');
+    more.className = 'link';
+    more.style.cssText = 'display:block;margin:2px 0 10px;padding:8px 0;text-align:center;width:100%;';
+    more.textContent = `展开全部 ${book.units.length} 课，手动记一笔 ›`;
+    more.onclick = ()=>{ statAll = true; renderStats(); };
+    frag.appendChild(more);
+  }
+  idxs.forEach(i=>{
+    const u = book.units[i];
+    const v = getRec(statBook, i);
+    const empty = v.sec===0 && v.count===0;
     const row = document.createElement('div');
-    row.className='row';
-    row.innerHTML = `<span class="rn"></span><span class="rv">${Math.round(v.sec/60)} 分 · ${v.count} 次</span><button class="edit">改</button>`;
-    row.querySelector('.rn').textContent = pad(i+1)+'. '+(rest.join('.').trim()||u.title);
-    row.querySelector('.edit').onclick = ()=>editLesson(i);
+    row.className = 'row' + (empty?' zero':'');
+    row.innerHTML = `<div class="row-main"><span class="rn"></span><span class="rv">${empty?'未记录':Math.round(v.sec/60)+' 分 · '+v.count+' 次'}</span><button class="edit">${empty?'设置':'改'}</button></div>`;
+    row.querySelector('.rn').textContent = pad(i+1)+'. '+shortTitle(u.title);
+    row.querySelector('.edit').onclick = ()=>openRowEdit(row, statBook, i);
     frag.appendChild(row);
   });
-  if(!frag.childNodes.length){ box.innerHTML = '<div class="empty">还没有收听记录，去听课吧</div>'; }
-  else box.appendChild(frag);
+  if(!idxs.length){
+    const e = document.createElement('div');
+    e.className='empty'; e.textContent='这一册还没有记录';
+    frag.appendChild(e);
+  }
+  box.appendChild(frag);
 }
 
-function editLesson(i){
-  const v = store.stats.lessons[i] || {sec:0,count:0};
-  const m = prompt('这节课累计听了多少分钟？', Math.round(v.sec/60));
-  if(m===null) return;
-  const c = prompt('播放次数改为？', v.count);
-  if(c===null) return;
-  const nm = Math.max(0, parseInt(m,10)||0);
-  const nc = Math.max(0, parseInt(c,10)||0);
-  const dSec = nm*60 - v.sec, dCnt = nc - v.count;
-  store.stats.lessons[i] = {sec:nm*60, count:nc};
-  const k = todayKey();
-  if(!store.stats.days[k]) store.stats.days[k]={sec:0,count:0};
-  store.stats.days[k].sec = Math.max(0, store.stats.days[k].sec + dSec);
-  store.stats.days[k].count = Math.max(0, store.stats.days[k].count + dCnt);
-  save(); renderStats(); updateMeta();
-  toast('已更新第 '+(i+1)+' 课');
+function openRowEdit(row, book, i){
+  if(row.classList.contains('edit-mode')) return;
+  const v = getRec(book, i);
+  row.classList.add('edit-mode');
+  const box = document.createElement('div');
+  box.className = 'edit-box';
+  box.innerHTML = `
+      <label>分钟</label><input class="in-min" type="number" inputmode="numeric" value="${Math.round(v.sec/60)}">
+      <label>次数</label><input class="in-cnt" type="number" inputmode="numeric" value="${v.count}">
+      <button class="mini save">保存</button>
+      <button class="mini cancel">取消</button>`;
+  row.appendChild(box);
+  const inMin = row.querySelector('.in-min'), inCnt = row.querySelector('.in-cnt');
+  row.querySelector('.cancel').onclick = ()=>renderStats();
+  row.querySelector('.save').onclick = ()=>{
+    const nm = Math.max(0, parseFloat(inMin.value)||0);
+    const nc = Math.max(0, parseInt(inCnt.value,10)||0);
+    const dSec = Math.round(nm*60) - v.sec, dCnt = nc - v.count;
+    setRec(book, i, Math.round(nm*60), nc);
+    const k = todayKey();
+    if(!store.stats.days[k]) store.stats.days[k]={sec:0,count:0};
+    store.stats.days[k].sec = Math.max(0, store.stats.days[k].sec + dSec);
+    store.stats.days[k].count = Math.max(0, store.stats.days[k].count + dCnt);
+    save(); renderStats(); updateMeta();
+    toast(`已更新${BOOKS[String(book)].name} 第 ${i+1} 课`);
+  };
 }
+
+$$('#bookTabs button').forEach(b=>{
+  b.onclick = ()=>{ statBook = +b.dataset.book; store.statBook = statBook; statAll = false; save(); renderStats(); };
+});
+
 $('#setGoal').onclick = ()=>{
   const g = prompt('每日目标（分钟）', store.stats.goal||30);
   if(g===null) return;
@@ -820,7 +949,7 @@ $('#setGoal').onclick = ()=>{
 };
 $('#clearAll').onclick = ()=>{
   if(!confirm('清空全部收听统计？')) return;
-  store.stats.lessons={}; store.stats.days={}; save(); renderStats(); updateMeta(); toast('已清空');
+  store.stats.units={}; store.stats.days={}; save(); renderStats(); updateMeta(); toast('已清空');
 };
 
 /* ============ 词汇 ============ */
