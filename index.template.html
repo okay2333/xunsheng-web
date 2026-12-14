@@ -605,7 +605,7 @@ function syncLessonSelect(){ $('#lessonSelect').value = String(curLesson); }
 
 /* ============ 播放器 ============ */
 const audio = $('#audio');
-let lines = [], curIdx = -1, curLesson = -1;
+let lines = [], curIdx = -1, curLesson = -1, anchor = -1;
 let sessionSec = 0, lastCountAt = 0, followTimer = null;
 
 const icoPlay = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.6c0-1.1 1.2-1.8 2.2-1.2l9 6.7c.8.6.8 1.8 0 2.4l-9 6.7c-1 .7-2.2 0-2.2-1.2V5.6z"/></svg>';
@@ -656,6 +656,8 @@ function loadLesson(idx, keepPos=false){
   audio.src = NCE.base + '/' + encodeURIComponent(u.file) + '.mp3';
   audio.playbackRate = store.speed;
   lines = parseLRC(u.lrc);
+  anchor = 0;
+  if(followTimer){ clearTimeout(followTimer); followTimer=null; }
   renderLyrics();
   curIdx = -1;
   updateMeta();
@@ -690,6 +692,11 @@ function scrollToLine(el){
   }
 }
 
+function lineEnd(k){
+  if(!lines[k]) return audio.duration || 1e9;
+  return (k+1<lines.length? lines[k+1].t : (audio.duration||1e9));
+}
+
 function currentIndexByTime(t){
   let lo=-1;
   for(let i=0;i<lines.length;i++){ if(lines[i].t <= t+0.02) lo=i; else break; }
@@ -705,24 +712,50 @@ audio.addEventListener('timeupdate',()=>{
   $('#fill').style.width = p+'%';
   $('#knob').style.left = Math.min(98, Math.max(2, p))+'%';
 
-  const i = currentIndexByTime(t);
-  if(i !== curIdx) setActive(i);
-
-  if(store.loop==='one' && curIdx>=0 && lines[curIdx]){
-    const end = curIdx+1<lines.length? lines[curIdx+1].t : (audio.duration||1e9);
-    if(t >= end-0.04){ audio.currentTime = lines[curIdx].t; }
-  }
-  if(store.loop==='follow' && curIdx>=0 && lines[curIdx] && !audio.paused){
-    const end = curIdx+1<lines.length? lines[curIdx+1].t : (audio.duration||1e9);
-    if(t >= end-0.05 && !followTimer){
+  // 单句循环 / 跟读留白：锁定 anchor 这一句，不随播放推进
+  if((store.loop==='one'||store.loop==='follow') && anchor>=0 && lines[anchor]){
+    if(curIdx !== anchor) setActive(anchor);
+    const end = lineEnd(anchor);
+    if(store.loop==='one'){
+      if(t >= end-0.05 || t < lines[anchor].t-0.35){
+        audio.currentTime = lines[anchor].t;
+        setActive(anchor);
+      }
+      return;
+    }
+    // follow：读完这句停，留白，再进下一句
+    if(t >= end-0.05 && !followTimer && !audio.paused){
       audio.pause();
-      const stay = Math.max(0.8, (end - lines[curIdx].t) * 1.2) * 1000;
+      const stay = Math.max(0.8, (end - lines[anchor].t) * 1.2) * 1000;
       followTimer = setTimeout(()=>{
         followTimer=null;
-        if(curIdx+1 < lines.length){ audio.currentTime = lines[curIdx+1].t; audio.play(); }
-        else { audio.currentTime = 0; if(store.loop==='follow') audio.play(); }
+        if(anchor+1 < lines.length) anchor += 1;
+        else anchor = 0;
+        audio.currentTime = lines[anchor]? lines[anchor].t : 0;
+        setActive(anchor);
+        audio.play().catch(()=>{});
       }, stay);
     }
+    return;
+  }
+
+  const i = currentIndexByTime(t);
+  if(i !== curIdx) setActive(i);
+});
+
+/* 整课循环 */
+audio.addEventListener('ended',()=>{
+  if(store.loop==='book'){
+    anchor = 0;
+    audio.currentTime = 0;
+    setActive(0);
+    audio.play().catch(()=>{});
+  } else if(store.loop==='follow'){
+    anchor = 0;
+    audio.currentTime = 0;
+    setTimeout(()=>audio.play().catch(()=>{}), 900);
+  } else {
+    setActive(lines.length-1);
   }
 });
 
@@ -769,17 +802,27 @@ $('#btnPlay').onclick = ()=>{
 };
 $('#btnPrev').onclick = ()=>{
   const i = curIdx>0? curIdx-1 : 0;
+  clearFollow();
+  anchor = i;
   audio.currentTime = lines[i]? lines[i].t : 0;
+  setActive(i);
   if(audio.paused) audio.play();
 };
 $('#btnNext').onclick = ()=>{
   const i = Math.min(lines.length-1, curIdx+1);
+  clearFollow();
+  anchor = i;
   audio.currentTime = lines[i]? lines[i].t : 0;
+  setActive(i);
   if(audio.paused) audio.play();
 };
+function clearFollow(){ if(followTimer){ clearTimeout(followTimer); followTimer=null; } }
+
 $('#lyrics').onclick = e=>{
   const el = e.target.closest('.sent'); if(!el) return;
   const i = +el.dataset.i;
+  clearFollow();
+  anchor = i;
   audio.currentTime = lines[i].t;
   audio.play().catch(()=>{});
   setActive(i);
@@ -788,7 +831,13 @@ $('#lyrics').onclick = e=>{
 $('#progress').onclick = e=>{
   const r = e.currentTarget.getBoundingClientRect();
   const p = Math.min(1, Math.max(0,(e.clientX-r.left)/r.width));
-  if(isFinite(audio.duration)) audio.currentTime = p*audio.duration;
+  if(isFinite(audio.duration)){
+    clearFollow();
+    audio.currentTime = p*audio.duration;
+    anchor = currentIndexByTime(audio.currentTime);
+    if(anchor<0) anchor = 0;
+    setActive(anchor);
+  }
 };
 
 $$('.chip[data-loop]').forEach(b=>{
@@ -796,7 +845,9 @@ $$('.chip[data-loop]').forEach(b=>{
     store.loop = b.dataset.loop; save();
     $$('.chip[data-loop]').forEach(x=>x.classList.toggle('on', x===b));
     if(followTimer){ clearTimeout(followTimer); followTimer=null; }
-    setActive(curIdx);
+    anchor = curIdx>=0? curIdx : 0;
+    if(store.loop==='one' && lines[anchor]) audio.currentTime = lines[anchor].t;
+    setActive(anchor);
   };
 });
 $('#btnSpeed').onclick = ()=>{
